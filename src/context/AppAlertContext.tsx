@@ -1,5 +1,6 @@
 // src\context\AppAlertContext.tsx
 import { AppAlert } from "@/src/components/common/AppAlert";
+import { BlurTargetView } from "expo-blur";
 import {
   createContext,
   useCallback,
@@ -9,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Keyboard, View } from "react-native";
 
 export type AppAlertType = "success" | "error" | "warning" | "info";
 
@@ -41,6 +43,7 @@ export function AppAlertProvider({ children }: { children: React.ReactNode }) {
   const [visible, setVisible] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertIdRef = useRef(0);
+  const blurTargetRef = useRef<View>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -57,6 +60,7 @@ export function AppAlertProvider({ children }: { children: React.ReactNode }) {
   const showAlert = useCallback(
     (payload: AppAlertPayload) => {
       clearTimer();
+      Keyboard.dismiss();
       alertIdRef.current += 1;
 
       setAlert({
@@ -100,13 +104,24 @@ export function AppAlertProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AppAlertContext.Provider value={value}>
-      {children}
-      <AppAlert
-        alert={alert}
-        visible={visible}
-        onDismiss={hideAlert}
-        onHidden={handleHidden}
-      />
+      <View style={{ flex: 1 }}>
+        <BlurTargetView
+          ref={blurTargetRef}
+          style={{ flex: 1 }}
+          accessibilityElementsHidden={!!alert}
+          importantForAccessibility={alert ? "no-hide-descendants" : "auto"}
+          pointerEvents={alert ? "none" : "auto"}
+        >
+          {children}
+        </BlurTargetView>
+        <AppAlert
+          alert={alert}
+          visible={visible}
+          onDismiss={hideAlert}
+          onHidden={handleHidden}
+          blurTarget={blurTargetRef}
+        />
+      </View>
     </AppAlertContext.Provider>
   );
 }

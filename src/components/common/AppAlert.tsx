@@ -2,13 +2,16 @@ import type { AppAlertPayload, AppAlertType } from "@/src/context/AppAlertContex
 import type { AppColors } from "@/src/theme/colors";
 import { useAppTheme } from "@/src/theme/useTheme";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useMemo, useRef } from "react";
+import { BlurView } from "expo-blur";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   Animated,
+  BackHandler,
   Easing,
   Pressable,
   StyleSheet,
   Text,
+  useAnimatedValue,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,6 +21,7 @@ type Props = {
   visible: boolean;
   onDismiss: () => void;
   onHidden: () => void;
+  blurTarget: RefObject<View | null>;
 };
 
 type AlertTypeMeta = {
@@ -64,15 +68,26 @@ function getTypeMeta(type: AppAlertType, colors: AppColors): AlertTypeMeta {
   }
 }
 
-export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
+export function AppAlert({ alert, visible, onDismiss, onHidden, blurTarget }: Props) {
   const { colors, theme } = useAppTheme();
   const insets = useSafeAreaInsets();
 
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(-18)).current;
+  const opacity = useAnimatedValue(0);
+  const translateY = useAnimatedValue(-18);
   const hideTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isDark = theme === "dark";
+
+  useEffect(() => {
+    if (!alert) return;
+
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      onDismiss();
+      return true;
+    });
+
+    return () => subscription.remove();
+  }, [alert, onDismiss]);
 
   useEffect(() => {
     return () => {
@@ -96,7 +111,7 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
       opacity.setValue(0);
       translateY.setValue(-18);
 
-      Animated.parallel([
+      const animation = Animated.parallel([
         Animated.timing(opacity, {
           toValue: 1,
           duration: 220,
@@ -109,12 +124,13 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
+      animation.start();
 
-      return;
+      return () => animation.stop();
     }
 
-    Animated.parallel([
+    const animation = Animated.parallel([
       Animated.timing(opacity, {
         toValue: 0,
         duration: 180,
@@ -127,7 +143,8 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       }),
-    ]).start(({ finished }) => {
+    ]);
+    animation.start(({ finished }) => {
       if (!finished) {
         return;
       }
@@ -136,6 +153,14 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
         onHidden();
       }, 10);
     });
+
+    return () => {
+      animation.stop();
+      if (hideTimeoutRef.current) {
+        clearTimeout(hideTimeoutRef.current);
+        hideTimeoutRef.current = null;
+      }
+    };
   }, [alert, visible, onHidden, opacity, translateY]);
 
   const typeMeta = useMemo(
@@ -152,7 +177,29 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
   );
 
   return (
-    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+    <Animated.View
+      accessibilityViewIsModal
+      onAccessibilityEscape={onDismiss}
+      style={[
+        StyleSheet.absoluteFill,
+        { opacity, zIndex: 9999, elevation: 9999 },
+      ]}
+    >
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurView"
+          intensity={45}
+          tint={isDark ? "dark" : "light"}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: isDark ? "rgba(0, 0, 0, 0.58)" : "rgba(0, 0, 0, 0.38)" },
+          ]}
+        />
+      </View>
       <Animated.View
         pointerEvents={visible ? "auto" : "none"}
         style={{
@@ -165,13 +212,11 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
           paddingHorizontal: 16,
           paddingTop: insets.top + 12,
           paddingBottom: insets.bottom + 12,
-          opacity,
           transform: [{ translateY }],
-          zIndex: 9999,
-          elevation: 9999,
         }}
       >
         <View
+          accessibilityRole="alert"
           style={{
             backgroundColor: colors.card,
             borderColor: colors.softBorder,
@@ -246,9 +291,10 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
                 {hasPrimaryAction ? (
                   <Pressable
                     onPress={() => {
-                      alert.onPrimaryAction?.();
                       onDismiss();
+                      alert.onPrimaryAction?.();
                     }}
+                    accessibilityRole="button"
                     style={{
                       backgroundColor: typeMeta.accent,
                       borderRadius: 999,
@@ -270,6 +316,7 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
 
                 <Pressable
                   onPress={onDismiss}
+                  accessibilityRole="button"
                   hitSlop={8}
                   style={{
                     paddingHorizontal: 8,
@@ -293,6 +340,6 @@ export function AppAlert({ alert, visible, onDismiss, onHidden }: Props) {
           </View>
         </View>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }

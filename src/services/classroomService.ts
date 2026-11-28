@@ -261,14 +261,10 @@ export async function joinClassByCode(params: {
       classDoc.id,
     );
 
-    const followedStudentRef = doc(
-      db,
-      "teachers",
-      classData.teacherId,
-      "followedStudents",
-      params.studentId,
-    );
-
+    const currentClassSnap = await transaction.get(classDoc.ref);
+    if (!currentClassSnap.exists() || currentClassSnap.data().status !== "active") {
+      throw new Error("Bu sınıf artık aktif değil.");
+    }
     const now = serverTimestamp();
 
     const classStudentData: ClassStudent = {
@@ -303,21 +299,6 @@ export async function joinClassByCode(params: {
       },
       { merge: true },
     );
-    transaction.set(
-      followedStudentRef,
-      {
-        studentId: params.studentId,
-        studentCode: student.studentCode,
-        displayName: student.displayName,
-        name: student.name,
-        surname: student.surname,
-        profileImageId: student.profileImageId,
-        status: "active",
-        addedAt: now,
-      },
-      { merge: true },
-    );
-
     transaction.update(classDoc.ref, {
       studentCount: increment(1),
       updatedAt: now,
@@ -332,6 +313,37 @@ export async function joinClassByCode(params: {
     status: "active",
     classStatus: classData.status ?? "active",
   } as StudentClass;
+}
+
+export async function removeStudentFromClass(params: {
+  teacherId: string;
+  classId: string;
+  studentId: string;
+}) {
+  const classRef = doc(db, "classes", params.classId);
+  const memberRef = doc(db, "classes", params.classId, "students", params.studentId);
+  const studentClassRef = doc(db, "users", params.studentId, "classes", params.classId);
+
+  await runTransaction(db, async (transaction) => {
+    const classSnap = await transaction.get(classRef);
+    const memberSnap = await transaction.get(memberRef);
+
+    if (!classSnap.exists() || classSnap.data().teacherId !== params.teacherId) {
+      throw new Error("Bu sınıfta işlem yapma yetkin yok.");
+    }
+    if (classSnap.data().status !== "active") {
+      throw new Error("Bu sınıf artık aktif değil.");
+    }
+    // Retrying the same removal must not decrement the counter twice.
+    if (!memberSnap.exists() || memberSnap.data().status !== "active") return;
+
+    transaction.update(memberRef, { status: "removed" });
+    transaction.update(studentClassRef, { status: "removed" });
+    transaction.update(classRef, {
+      studentCount: Math.max(0, (classSnap.data().studentCount ?? 0) - 1),
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 export async function deleteClass(params: {

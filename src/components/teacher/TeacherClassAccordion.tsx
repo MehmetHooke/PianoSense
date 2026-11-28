@@ -20,6 +20,8 @@ type Props = {
   onCopyJoinCode: (joinCode: string) => void;
   onOpenStudent: (student: ClassStudent) => void;
   onDeleteClass: (classItem: TeacherClass) => void;
+  onRemoveStudent: (classItem: TeacherClass, student: ClassStudent) => void;
+  removingStudentId?: string;
   isDeleting?: boolean;
   colors: any;
 };
@@ -34,6 +36,8 @@ export function TeacherClassAccordion({
   onCopyJoinCode,
   onOpenStudent,
   onDeleteClass,
+  onRemoveStudent,
+  removingStudentId,
   isDeleting = false,
   colors,
 }: Props) {
@@ -298,10 +302,9 @@ export function TeacherClassAccordion({
                   );
 
                   return (
-                    <Pressable
+                    <View
                       key={student.studentId}
-                      onPress={() => onOpenStudent(student)}
-                      style={({ pressed }) => ({
+                      style={{
                         backgroundColor: colors.card,
                         borderRadius: 16,
                         padding: 12,
@@ -310,64 +313,100 @@ export function TeacherClassAccordion({
                         flexDirection: "row",
                         alignItems: "center",
                         gap: 10,
-                        opacity: pressed ? 0.82 : 1,
-                        transform: [{ scale: pressed ? 0.99 : 1 }],
-                      })}
+                      }}
                     >
-                      <View
-                        style={{
-                          width: 42,
-                          height: 42,
-                          borderRadius: 15,
-                          backgroundColor: colors.surface,
-                          borderWidth: 1,
-                          borderColor: colors.softBorder,
+                      <Pressable
+                        onPress={() => onOpenStudent(student)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${fullName}, öğrenci detayını aç`}
+                        style={({ pressed }) => ({
+                          flex: 1,
+                          flexDirection: "row",
                           alignItems: "center",
-                          justifyContent: "center",
-                          overflow: "hidden",
-                        }}
+                          gap: 10,
+                          opacity: pressed ? 0.82 : 1,
+                        })}
                       >
-                        <Image
-                          source={profileImageSource}
+                        <View
                           style={{
                             width: 42,
                             height: 42,
+                            borderRadius: 15,
+                            backgroundColor: colors.surface,
+                            borderWidth: 1,
+                            borderColor: colors.softBorder,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            overflow: "hidden",
                           }}
+                        >
+                          <Image
+                            source={profileImageSource}
+                            style={{
+                              width: 42,
+                              height: 42,
+                            }}
 
+                          />
+                        </View>
+
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={{
+                              color: colors.text,
+                              fontSize: 14,
+                              fontWeight: "900",
+                            }}
+                            numberOfLines={1}
+                          >
+                            {fullName}
+                          </Text>
+
+                          <Text
+                            style={{
+                              color: colors.mutedText,
+                              fontSize: 12,
+                              fontWeight: "700",
+                              marginTop: 2,
+                            }}
+                            numberOfLines={1}
+                          >
+                            Kod: {student.studentCode}
+                          </Text>
+                        </View>
+
+                        <Ionicons
+                          name="chevron-forward"
+                          size={18}
+                          color={colors.subtleText}
                         />
-                      </View>
-
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={{
-                            color: colors.text,
-                            fontSize: 14,
-                            fontWeight: "900",
-                          }}
-                          numberOfLines={1}
-                        >
-                          {fullName}
-                        </Text>
-
-                        <Text
-                          style={{
-                            color: colors.mutedText,
-                            fontSize: 12,
-                            fontWeight: "700",
-                            marginTop: 2,
-                          }}
-                          numberOfLines={1}
-                        >
-                          Kod: {student.studentCode}
-                        </Text>
-                      </View>
-
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={colors.subtleText}
-                      />
-                    </Pressable>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => onRemoveStudent(classItem, student)}
+                        disabled={!!removingStudentId || isDeleting}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${fullName}, öğrenciyi sınıftan çıkar`}
+                        accessibilityState={{
+                          disabled: !!removingStudentId || isDeleting,
+                          busy: removingStudentId === student.studentId,
+                        }}
+                        style={({ pressed }) => ({
+                          width: 44,
+                          height: 44,
+                          borderRadius: 14,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: colors.dangerSoft,
+                          opacity: pressed || removingStudentId || isDeleting ? 0.65 : 1,
+                        })}
+                      >
+                        {removingStudentId === student.studentId ? (
+                          <ActivityIndicator size="small" color={colors.danger} />
+                        ) : (
+                          <Ionicons name="exit-outline" size={21} color={colors.danger} />
+                        )}
+                      </Pressable>
+                    </View>
                   );
                 })}
               </View>

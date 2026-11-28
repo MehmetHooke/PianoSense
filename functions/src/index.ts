@@ -13,6 +13,8 @@ setGlobalOptions({
   memory: "1GiB",
 });
 
+export { readStudentAnalyses } from "./studentAnalysisAccess";
+
 type CreatePendingAnalysisJobPayload = {
   songId: string;
 };

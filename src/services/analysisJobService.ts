@@ -1,19 +1,44 @@
 // src/services/analysisJobService.ts
 
 import { db, functions } from "@/src/services/firebase";
+import { FirebaseError } from "firebase/app";
 import type { AnalysisJob } from "@/src/types/analysisJob";
 import {
   collection,
   doc,
-  getDoc,
-  getDocs,
+  getDocFromServer as getDoc,
+  getDocsFromServer as getDocs,
   limit,
   onSnapshot,
   orderBy,
   query,
+  Timestamp,
   where,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
+
+type TransportJob = Omit<AnalysisJob,
+  "createdAt" | "updatedAt" | "startedAt" | "completedAt" | "failedAt"
+> & Partial<Record<"createdAt" | "updatedAt" | "startedAt" | "completedAt" | "failedAt", number>>;
+
+async function readSharedAnalyses(params: {
+  studentId?: string;
+  jobId?: string;
+  maxCount?: number;
+}): Promise<AnalysisJob[]> {
+  const callable = httpsCallable<typeof params, { jobs: TransportJob[] }>(
+    functions, "readStudentAnalyses",
+  );
+  const response = await callable(params);
+  return response.data.jobs.map((job) => ({
+    ...job,
+    createdAt: typeof job.createdAt === "number" ? Timestamp.fromMillis(job.createdAt) : undefined,
+    updatedAt: typeof job.updatedAt === "number" ? Timestamp.fromMillis(job.updatedAt) : undefined,
+    startedAt: typeof job.startedAt === "number" ? Timestamp.fromMillis(job.startedAt) : undefined,
+    completedAt: typeof job.completedAt === "number" ? Timestamp.fromMillis(job.completedAt) : undefined,
+    failedAt: typeof job.failedAt === "number" ? Timestamp.fromMillis(job.failedAt) : undefined,
+  }));
+}
 
 type CreatePendingAnalysisJobParams = {
   songId: string;
@@ -195,7 +220,14 @@ export async function getAnalysisJobById(
   jobId: string,
 ): Promise<AnalysisJob | null> {
   const jobRef = doc(db, "analysisJobs", jobId);
-  const snapshot = await getDoc(jobRef);
+  const snapshot = await getDoc(jobRef).catch(async (error: unknown) => {
+    if (error instanceof FirebaseError && error.code === "permission-denied") return null;
+    throw error;
+  });
+  if (!snapshot) {
+    const jobs = await readSharedAnalyses({ jobId });
+    return jobs[0] ?? null;
+  }
 
   if (!snapshot.exists()) {
     return null;
@@ -240,7 +272,13 @@ export async function getCompletedAnalysisJobsByUser(
       ? query(jobsRef, ...constraints, limit(maxCount))
       : query(jobsRef, ...constraints);
 
-  const snapshot = await getDocs(q);
+  const snapshot = await getDocs(q).catch((error: unknown) => {
+    if (error instanceof FirebaseError && error.code === "permission-denied") return null;
+    throw error;
+  });
+  if (!snapshot) {
+    return readSharedAnalyses({ studentId: userId, ...(maxCount !== undefined ? { maxCount } : {}) });
+  }
 
   return snapshot.docs.map((docSnap) => {
     const data = docSnap.data();

@@ -7,13 +7,14 @@ import {
   createClass,
   deleteClass,
   listenTeacherClasses,
+  removeStudentFromClass,
 } from "@/src/services/classroomService";
 import { useAppTheme } from "@/src/theme/useTheme";
 import type { ClassStudent, TeacherClass } from "@/src/types/classroom";
 import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -28,22 +29,66 @@ export default function TeacherClassesScreen() {
   const { colors } = useAppTheme();
   const { user } = useAuth();
   const { showAlert, hideAlert } = useAppAlert();
-  const [classes, setClasses] = useState<TeacherClass[]>([]);
+  const [classList, setClassList] = useState<{ teacherId: string; items: TeacherClass[] } | null>(null);
+  const classes = classList && classList.teacherId === user?.uid ? classList.items : [];
   const [className, setClassName] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [expandedClassId, setExpandedClassId] = useState<string | null>(null);
   const [deletingClassId, setDeletingClassId] = useState<string | null>(null);
+  const [removingStudent, setRemovingStudent] = useState<{
+    classId: string;
+    studentId: string;
+  } | null>(null);
+  const removalInProgress = useRef(false);
+
+  function requestRemoveStudent(classItem: TeacherClass, student: ClassStudent) {
+    if (removalInProgress.current || deletingClassId) return;
+
+    const fullName = `${student.name} ${student.surname}`.trim() || student.displayName;
+    showAlert({
+      type: "warning",
+      title: "Öğrenci sınıftan çıkarılsın mı?",
+      message: `${fullName}, “${classItem.name}” sınıfından çıkarılacak. Ayrı takip ilişkin ve diğer sınıf üyelikleri devam edecek.`,
+      primaryActionLabel: "Sınıftan çıkar",
+      onPrimaryAction: () => { void confirmRemoveStudent(classItem, student); },
+    });
+  }
+
+  async function confirmRemoveStudent(classItem: TeacherClass, student: ClassStudent) {
+    if (!user?.uid || removalInProgress.current || deletingClassId) return;
+
+    removalInProgress.current = true;
+    setRemovingStudent({ classId: classItem.id, studentId: student.studentId });
+    try {
+      await removeStudentFromClass({
+        teacherId: user.uid,
+        classId: classItem.id,
+        studentId: student.studentId,
+      });
+      showAlert({
+        type: "success",
+        title: "Öğrenci sınıftan çıkarıldı",
+        message: `Öğrenci artık “${classItem.name}” sınıfında görünmeyecek.`,
+      });
+    } catch {
+      showAlert({
+        type: "error",
+        title: "Öğrenci çıkarılamadı",
+        message: "İşlem tamamlanamadı. Lütfen tekrar dene.",
+      });
+    } finally {
+      removalInProgress.current = false;
+      setRemovingStudent(null);
+    }
+  }
 
   useEffect(() => {
-    if (!user?.uid) {
-      setClasses([]);
-      return;
-    }
+    if (!user?.uid) return;
 
     const unsubscribe = listenTeacherClasses(
       user.uid,
-      setClasses,
+      (items) => setClassList({ teacherId: user.uid, items }),
       (error) => {
         setErrorMessage("Sınıflar yüklenemedi.");
       },
@@ -89,7 +134,7 @@ export default function TeacherClassesScreen() {
   }
 
   function requestDeleteClass(classItem: TeacherClass) {
-    if (deletingClassId) return;
+    if (deletingClassId || removalInProgress.current) return;
 
     showAlert({
       type: "warning",
@@ -104,7 +149,7 @@ export default function TeacherClassesScreen() {
   }
 
   async function confirmDeleteClass(classItem: TeacherClass) {
-    if (!user?.uid || deletingClassId) return;
+    if (!user?.uid || deletingClassId || removalInProgress.current) return;
 
     try {
       setDeletingClassId(classItem.id);
@@ -346,6 +391,8 @@ export default function TeacherClassesScreen() {
                   onCopyJoinCode={copyJoinCode}
                   onOpenStudent={openStudent}
                   onDeleteClass={requestDeleteClass}
+                  onRemoveStudent={requestRemoveStudent}
+                  removingStudentId={removingStudent?.classId === classItem.id ? removingStudent.studentId : undefined}
                   isDeleting={deletingClassId === classItem.id}
                   colors={colors}
                 />

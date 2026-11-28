@@ -1,5 +1,8 @@
 rules_version = '2';
 
+// Class memberships and separate follows are independent. Class-based analysis
+// reads use readStudentAnalyses to verify canonical memberships on the server.
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -53,12 +56,6 @@ service cloud.firestore {
       return isTeacher()
         && exists(/databases/$(database)/documents/classes/$(classId))
         && get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid;
-    }
-
-    function isClassStudent(classId) {
-      return isStudent()
-        && exists(/databases/$(database)/documents/classes/$(classId)/students/$(request.auth.uid))
-        && get(/databases/$(database)/documents/classes/$(classId)/students/$(request.auth.uid)).data.status == "active";
     }
 
     function followedStudentAllowedKeys() {
@@ -115,6 +112,39 @@ service cloud.firestore {
         "rejectedAt",
         "removedAt"
       ];
+    }
+
+    function validClassStudent(data, studentId) {
+      return data.keys().hasOnly(classStudentAllowedKeys())
+        && data.studentId == studentId
+        && data.studentCode is string
+        && data.displayName is string
+        && data.status in ["active", "removed"];
+    }
+
+    function validStudentClass(data, classId) {
+      return data.keys().hasOnly(studentClassAllowedKeys())
+        && data.classId == classId
+        && data.teacherId == get(/databases/$(database)/documents/classes/$(classId)).data.teacherId
+        && data.className is string
+        && data.joinCode is string
+        && data.status in ["active", "left", "removed"]
+        && data.classStatus in ["active", "archived"];
+    }
+
+    function classIsActive(classId) {
+      return get(/databases/$(database)/documents/classes/$(classId)).data.status == "active";
+    }
+
+    function membershipAfter(classId, studentId) {
+      return getAfter(/databases/$(database)/documents/classes/$(classId)/students/$(studentId)).data;
+    }
+
+    function validJoinAfter(classId, studentId) {
+      return classIsActive(classId)
+        && getAfter(/databases/$(database)/documents/users/$(studentId)/classes/$(classId)).data.status == "active"
+        && getAfter(/databases/$(database)/documents/classes/$(classId)).data.studentCount
+          == get(/databases/$(database)/documents/classes/$(classId)).data.studentCount + 1;
     }
 
     function parentLinkAllowedKeys() {
@@ -177,12 +207,18 @@ service cloud.firestore {
 
       allow delete: if false;
 
+      match /pushTokens/{tokenId} {
+        allow read, create, update, delete: if isOwner(userId);
+      }
+
       match /classes/{classId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isClassTeacher(classId);
 
         allow create: if isOwner(userId)
           && isStudent()
-          && request.resource.data.keys().hasOnly(studentClassAllowedKeys())
+          && validStudentClass(request.resource.data, classId)
+          && classIsActive(classId)
+          && membershipAfter(classId, userId).status == "active"
           && request.resource.data.classId == classId
           && request.resource.data.teacherId is string
           && request.resource.data.className is string
@@ -192,20 +228,29 @@ service cloud.firestore {
 
         allow update: if (
           isOwner(userId)
-          && request.resource.data.keys().hasOnly(studentClassAllowedKeys())
+          && isStudent()
+          && validStudentClass(request.resource.data, classId)
+          && classIsActive(classId)
+          && membershipAfter(classId, userId).status == "active"
           && request.resource.data.classId == resource.data.classId
           && request.resource.data.teacherId == resource.data.teacherId
           && request.resource.data.className == resource.data.className
           && request.resource.data.joinCode == resource.data.joinCode
           && request.resource.data.classStatus == resource.data.classStatus
-          && request.resource.data.status in ["active", "left"]
+          && request.resource.data.status == "active"
         ) || (
           isClassTeacher(classId)
-          && request.resource.data.keys().hasOnly(studentClassAllowedKeys())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            "classStatus"
-          ])
-          && request.resource.data.classStatus in ["active", "archived"]
+          && validStudentClass(request.resource.data, classId)
+          && (
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(["classStatus"])
+              && request.resource.data.classStatus == getAfter(/databases/$(database)/documents/classes/$(classId)).data.status
+            ) || (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+              && request.resource.data.status == "removed"
+              && membershipAfter(classId, userId).status == "removed"
+            )
+          )
         );
 
         allow delete: if false;
@@ -327,20 +372,10 @@ service cloud.firestore {
       match /followedStudents/{studentId} {
         allow read: if isOwner(teacherId) && isTeacher();
 
-        // 1. Öğretmen öğrenci kodu ile manuel takip edebilir.
-        // 2. Öğrenci sınıfa katılırken kendisini öğretmenin takip listesine ekleyebilir.
-        // MVP için bu ikinci izin açık. Production'da bunu Cloud Function'a taşımak daha güvenli.
+        // Separate follow relationships are managed by the teacher only.
         allow create: if (
           isOwner(teacherId)
           && isTeacher()
-          && request.resource.data.keys().hasOnly(followedStudentAllowedKeys())
-          && request.resource.data.studentId == studentId
-          && request.resource.data.studentCode is string
-          && request.resource.data.displayName is string
-          && request.resource.data.status == "active"
-        ) || (
-          isOwner(studentId)
-          && isStudent()
           && request.resource.data.keys().hasOnly(followedStudentAllowedKeys())
           && request.resource.data.studentId == studentId
           && request.resource.data.studentCode is string
@@ -356,14 +391,6 @@ service cloud.firestore {
           && request.resource.data.studentCode == resource.data.studentCode
           && request.resource.data.displayName == resource.data.displayName
           && request.resource.data.status in ["active", "removed"]
-        ) || (
-          isOwner(studentId)
-          && isStudent()
-          && request.resource.data.keys().hasOnly(followedStudentAllowedKeys())
-          && request.resource.data.studentId == resource.data.studentId
-          && request.resource.data.studentCode == resource.data.studentCode
-          && request.resource.data.displayName == resource.data.displayName
-          && request.resource.data.status == "active"
         );
 
         allow delete: if false;
@@ -395,6 +422,8 @@ service cloud.firestore {
           "updatedAt"
         ])
         && request.resource.data.studentCount == resource.data.studentCount + 1
+        && (!exists(/databases/$(database)/documents/classes/$(classId)/students/$(request.auth.uid))
+          || get(/databases/$(database)/documents/classes/$(classId)/students/$(request.auth.uid)).data.status != "active")
         && existsAfter(
           /databases/$(database)/documents/classes/$(classId)/students/$(request.auth.uid)
         )
@@ -410,20 +439,30 @@ service cloud.firestore {
 
         allow create: if isOwner(studentId)
           && isStudent()
-          && request.resource.data.keys().hasOnly(classStudentAllowedKeys())
+          && validClassStudent(request.resource.data, studentId)
+          && validJoinAfter(classId, studentId)
           && request.resource.data.studentId == studentId
           && request.resource.data.studentCode is string
           && request.resource.data.displayName is string
           && request.resource.data.status == "active";
 
-        allow update: if isClassTeacher(classId)
-          || (
+        allow update: if (
+            isClassTeacher(classId)
+            && classIsActive(classId)
+            && validClassStudent(request.resource.data, studentId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status"])
+            && request.resource.data.status == "removed"
+            && getAfter(/databases/$(database)/documents/users/$(studentId)/classes/$(classId)).data.status == "removed"
+          ) || (
             isOwner(studentId)
-            && request.resource.data.keys().hasOnly(classStudentAllowedKeys())
+            && isStudent()
+            && resource.data.status != "active"
+            && validClassStudent(request.resource.data, studentId)
+            && validJoinAfter(classId, studentId)
             && request.resource.data.studentId == resource.data.studentId
             && request.resource.data.studentCode == resource.data.studentCode
             && request.resource.data.displayName == resource.data.displayName
-            && request.resource.data.status in ["active", "removed"]
+            && request.resource.data.status == "active"
           );
 
         allow delete: if false;
@@ -434,8 +473,7 @@ service cloud.firestore {
       allow read: if isSignedIn()
         && (
           resource.data.userId == request.auth.uid
-          || resource.data.teacherId == request.auth.uid
-          || isTeacher()
+          || isFollowedByTeacher(resource.data.userId)
           || isApprovedParentOfStudent(resource.data.userId)
         );
 

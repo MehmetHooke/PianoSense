@@ -104,7 +104,7 @@ export default function TeacherStudentDetailScreen() {
         showAlert({
             type: "warning",
             title: "Takipten çıkılsın mı?",
-            message: `${studentFullName} takip listenden kaldırılacak. Öğrenci koduyla tekrar takibe alabilirsin.`,
+            message: `${studentFullName} takip listenden kaldırılacak. Öğrenci sınıflarında kalmaya devam edecek. Öğrenci koduyla tekrar takibe alabilirsin.`,
             primaryActionLabel: "Takipten çık",
             onPrimaryAction: () => { void handleUnfollow(); },
         });

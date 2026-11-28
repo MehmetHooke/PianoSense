@@ -4,7 +4,7 @@ import type { Timestamp } from "firebase/firestore";
 
 export type ClassStatus = "active" | "archived";
 export type ClassStudentStatus = "active" | "removed";
-export type StudentClassStatus = "active" | "left";
+export type StudentClassStatus = "active" | "left" | "removed";
 
 export type TeacherClass = {
   id: string;
