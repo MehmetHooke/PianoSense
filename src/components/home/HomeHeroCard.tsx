@@ -139,21 +139,20 @@ export function HomeHeroCard({ onStartPractice }: Props) {
               lineHeight: 22,
               fontWeight: "600",
               marginTop: 10,
-              marginBottom:10,
+              marginBottom: 10,
             }}
           >
-            Kısa bir egzersiz seç, piyanoda çal ve doğru nota, kaçırılan nota ve
-            zamanlama hatalarını anlaşılır şekilde gör.
+            Öğretmeninle çalıştığın notaları burada tekrar et, hatalarını gör.
           </Text>
         </View>
 
         <Pressable
           onPress={onStartPractice}
           style={({ pressed }) => ({
-            marginTop:"auto",
+            marginTop: "auto",
             backgroundColor: pressed ? colors.primaryPressed : colors.primary,
             borderRadius: 18,
-            
+
             paddingVertical: 15,
             paddingHorizontal: 18,
             flexDirection: "row",

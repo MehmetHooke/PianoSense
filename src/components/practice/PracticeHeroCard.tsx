@@ -20,7 +20,7 @@ export function PracticeHeroCard() {
     <View
       style={{
         position: "relative",
-        minHeight: 250,
+        minHeight: 220,
         backgroundColor: colors.card,
         borderRadius: 30,
         padding: 20,
@@ -62,13 +62,13 @@ export function PracticeHeroCard() {
         <Text
           style={{
             color: colors.text,
-            fontSize: 28,
+            fontSize: 24,
             lineHeight: 34,
             fontWeight: "900",
             letterSpacing: -0.5,
           }}
         >
-          Çalışmak istediğin egzersizi seç
+          Çalışmak istediğin ezgiyi seç
         </Text>
 
         <Text
@@ -80,8 +80,7 @@ export function PracticeHeroCard() {
             marginTop: 10,
           }}
         >
-          Önce orijinal melodiyi dinle, sonra kendi performansını kaydet ve
-          analiz sonucunu gör.
+          Performansını kaydet ve analiz sonucunu gör.
         </Text>
       </View>
 
@@ -111,7 +110,7 @@ export function PracticeHeroCard() {
             maxWidth: 145,
             borderRadius: 999,
             backgroundColor: colors.primarySoft,
-            opacity: 0.55,
+            opacity: 0.45,
           }}
         />
 

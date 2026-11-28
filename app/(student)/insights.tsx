@@ -62,8 +62,7 @@ export default function InsightsScreen() {
             marginTop: 5,
           }}
         >
-          Çalışmalarındaki skorları, nota doğruluğunu ve zamanlama gelişimini
-          takip et.
+          Performans skorlarını gör, gelişimini takip et.
         </Text>
       </View>
 
