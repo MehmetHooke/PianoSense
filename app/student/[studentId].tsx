@@ -1,12 +1,17 @@
 import { InsightsContent } from "@/src/components/insights/InsightsContent";
+import { useAppAlert } from "@/src/hooks/useAppAlert";
+import { useUserProfile } from "@/src/hooks/useUserProfile";
+import { listenStudentFollowStatus, unfollowStudent } from "@/src/services/teacherStudentService";
 import { useAppTheme } from "@/src/theme/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import { useCallback, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 
 export default function TeacherStudentDetailScreen() {
     const { colors } = useAppTheme();
+    const { user, profile } = useUserProfile();
+    const { showAlert } = useAppAlert();
     const params = useLocalSearchParams<{
         studentId?: string;
         name?: string;
@@ -17,6 +22,13 @@ export default function TeacherStudentDetailScreen() {
 
     const [refreshing, setRefreshing] = useState(false);
     const [refreshToken, setRefreshToken] = useState(0);
+    const [followStatus, setFollowStatus] = useState<{
+        teacherId: string;
+        studentId: string;
+        active: boolean;
+    } | null>(null);
+    const [isUnfollowing, setIsUnfollowing] = useState(false);
+    const unfollowInProgress = useRef(false);
 
     const studentId = Array.isArray(params.studentId)
         ? params.studentId[0]
@@ -37,6 +49,66 @@ export default function TeacherStudentDetailScreen() {
         `${name ?? ""} ${surname ?? ""}`.trim() ||
         displayName ||
         "Öğrenci Detayı";
+
+    const isFollowing = followStatus?.teacherId === user?.uid
+        && followStatus?.studentId === studentId
+        && followStatus?.active === true;
+
+    useEffect(() => {
+        if (!user?.uid || profile?.role !== "teacher" || !studentId) return;
+
+        const teacherId = user.uid;
+        return listenStudentFollowStatus(
+            teacherId,
+            studentId,
+            (active) => setFollowStatus({ teacherId, studentId, active }),
+            () => {
+                setFollowStatus(null);
+                showAlert({
+                    type: "error",
+                    title: "Takip bilgisi yüklenemedi",
+                    message: "Lütfen bağlantını kontrol edip sayfayı tekrar aç.",
+                });
+            },
+        );
+    }, [user?.uid, profile?.role, studentId, showAlert]);
+
+    async function handleUnfollow() {
+        if (!user?.uid || profile?.role !== "teacher" || !studentId || !isFollowing || unfollowInProgress.current) return;
+
+        unfollowInProgress.current = true;
+        setIsUnfollowing(true);
+        try {
+            await unfollowStudent({ teacherId: user.uid, studentId });
+            router.replace("/(teacher)/students");
+            showAlert({
+                type: "success",
+                title: "Takipten çıkıldı",
+                message: `${studentFullName} artık takip listende görünmeyecek.`,
+            });
+        } catch {
+            showAlert({
+                type: "error",
+                title: "Takipten çıkılamadı",
+                message: "İşlem tamamlanamadı. Lütfen tekrar dene.",
+            });
+        } finally {
+            unfollowInProgress.current = false;
+            setIsUnfollowing(false);
+        }
+    }
+
+    function requestUnfollow() {
+        if (unfollowInProgress.current) return;
+
+        showAlert({
+            type: "warning",
+            title: "Takipten çıkılsın mı?",
+            message: `${studentFullName} takip listenden kaldırılacak. Öğrenci koduyla tekrar takibe alabilirsin.`,
+            primaryActionLabel: "Takipten çık",
+            onPrimaryAction: () => { void handleUnfollow(); },
+        });
+    }
 
     const handleRefresh = useCallback(() => {
         setRefreshing(true);
@@ -122,6 +194,39 @@ export default function TeacherStudentDetailScreen() {
                     </Text>
                 </View>
             </View>
+
+            {user && profile?.role === "teacher" && (isFollowing || isUnfollowing) ? (
+                <View style={{ alignItems: "flex-end", marginBottom: 18 }}>
+                    <Pressable
+                        onPress={requestUnfollow}
+                        disabled={isUnfollowing}
+                        accessibilityRole="button"
+                        accessibilityLabel="Öğrenciyi takipten çık"
+                        accessibilityState={{ disabled: isUnfollowing, busy: isUnfollowing }}
+                        style={({ pressed }) => ({
+                            minHeight: 44,
+                            paddingHorizontal: 16,
+                            paddingVertical: 10,
+                            borderRadius: 16,
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 8,
+                            backgroundColor: colors.dangerSoft,
+                            borderWidth: 1,
+                            borderColor: colors.dangerSoft,
+                            opacity: isUnfollowing ? 0.65 : pressed ? 0.8 : 1,
+                        })}
+                    >
+                        {isUnfollowing ? (
+                            <ActivityIndicator size="small" color={colors.dangerForeground} />
+                        ) : null}
+                        <Text style={{ color: colors.dangerForeground, fontSize: 14, fontWeight: "800" }}>
+                            {isUnfollowing ? "Takipten çıkılıyor…" : "Takipten çık"}
+                        </Text>
+                    </Pressable>
+                </View>
+            ) : null}
 
             {studentId ? (
                 <InsightsContent

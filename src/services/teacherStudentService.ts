@@ -11,6 +11,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
 } from "firebase/firestore";
 
@@ -27,6 +28,36 @@ export type FollowedStudent = {
 
 function normalizeStudentCode(code: string) {
   return code.trim().toUpperCase();
+}
+
+export function listenStudentFollowStatus(
+  teacherId: string,
+  studentId: string,
+  callback: (isFollowing: boolean) => void,
+  onError?: (error: unknown) => void,
+) {
+  const followedRef = doc(db, "teachers", teacherId, "followedStudents", studentId);
+
+  return onSnapshot(
+    followedRef,
+    (snapshot) => callback(snapshot.exists() && snapshot.data().status === "active"),
+    onError,
+  );
+}
+
+export async function unfollowStudent(params: {
+  teacherId: string;
+  studentId: string;
+}) {
+  const followedRef = doc(
+    db,
+    "teachers",
+    params.teacherId,
+    "followedStudents",
+    params.studentId,
+  );
+
+  await updateDoc(followedRef, { status: "removed" });
 }
 
 export async function followStudentByCode(params: {
